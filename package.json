@@ -1,0 +1,42 @@
+{
+  "name": "pixel-pond",
+  "version": "1.0.0",
+  "description": "Pixel-art koi pond and cats desktop toy",
+  "author": "Mustafa Alaswany",
+  "license": "MIT",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.mustafaaswany.pixelpond",
+    "productName": "Pixel Pond",
+    "files": ["main.js", "src/**/*"],
+    "directories": { "buildResources": "build" },
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "icon": "build/icon.ico",
+      "artifactName": "PixelPond-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Pixel Pond",
+      "uninstallDisplayName": "Pixel Pond",
+      "deleteAppDataOnUninstall": true
+    },
+    "publish": [{ "provider": "github", "owner": "MustafaAswany", "repo": "pixel-pond", "releaseType": "release" }]
+  }
+}
