@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish the release after the tests pass'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -17,6 +22,23 @@ jobs:
         with:
           node-version: 20
       - run: npm install
-      - run: npx electron-builder --win --publish always
+
+      - name: Build
+        run: npx electron-builder --win --publish never
+
+      - name: Smoke test (native bindings + desktop attach)
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'smoke.json'
+          $p = Start-Process -FilePath 'dist\win-unpacked\Pixel Pond.exe' -ArgumentList "--smoke=$out" -PassThru -Wait
+          if (Test-Path $out) { Get-Content $out } else { Write-Host 'no smoke result written' }
+          Write-Host "exit code: $($p.ExitCode)"
+          if (-not (Test-Path $out)) { exit 1 }
+          $r = Get-Content $out | ConvertFrom-Json
+          if ($r.bindingsError) { exit 1 }
+
+      - name: Publish
+        if: github.event_name == 'push' || inputs.publish
+        run: npx electron-builder --win --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

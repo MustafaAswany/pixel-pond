@@ -1,7 +1,7 @@
 {
   "name": "pixel-pond",
-  "version": "1.0.0",
-  "description": "Pixel-art koi pond and cats desktop toy",
+  "version": "1.1.0",
+  "description": "Pixel-art koi pond and cats live wallpaper that dances to your music",
   "author": "Mustafa Alaswany",
   "license": "MIT",
   "main": "main.js",
@@ -11,7 +11,8 @@
     "release": "electron-builder --win --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "koffi": "^2.9.0"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -20,10 +21,27 @@
   "build": {
     "appId": "com.mustafaaswany.pixelpond",
     "productName": "Pixel Pond",
-    "files": ["main.js", "src/**/*"],
-    "directories": { "buildResources": "build" },
+    "files": [
+      "main.js",
+      "preload.js",
+      "wallpaper.js",
+      "src/**/*",
+      "!node_modules/koffi/build/koffi/{darwin,freebsd,linux,musl,openbsd}_*/**",
+      "!node_modules/koffi/build/koffi/win32_{arm64,ia32}/**",
+      "!node_modules/koffi/{src,vendor,doc}/**"
+    ],
+    "directories": {
+      "buildResources": "build"
+    },
     "win": {
-      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "build/icon.ico",
       "artifactName": "PixelPond-Setup-${version}.${ext}"
     },
@@ -37,6 +55,16 @@
       "uninstallDisplayName": "Pixel Pond",
       "deleteAppDataOnUninstall": true
     },
-    "publish": [{ "provider": "github", "owner": "MustafaAswany", "repo": "pixel-pond", "releaseType": "release" }]
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "MustafaAswany",
+        "repo": "pixel-pond",
+        "releaseType": "release"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**"
+    ]
   }
 }
