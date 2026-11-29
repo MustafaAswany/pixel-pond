@@ -39,9 +39,14 @@ jobs:
 
       - name: Publish
         if: github.event_name == 'push' || inputs.publish
-        run: npx electron-builder --win --publish always
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          gh release view "v$VER" >/dev/null 2>&1 || \
+            gh release create "v$VER" --target "$GITHUB_SHA" --title "v$VER" --notes-file RELEASE_NOTES.md
+          gh release upload "v$VER" dist/*.exe dist/*.exe.blockmap dist/latest.yml --clobber
 
   mac:
     needs: windows
@@ -69,6 +74,10 @@ jobs:
 
       - name: Publish
         if: github.event_name == 'push' || inputs.publish
-        run: npx electron-builder --mac --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          gh release view "v$VER" >/dev/null 2>&1 || \
+            gh release create "v$VER" --target "$GITHUB_SHA" --title "v$VER" --notes-file RELEASE_NOTES.md
+          gh release upload "v$VER" dist/*.dmg dist/*.zip dist/*.blockmap dist/latest-mac.yml --clobber
