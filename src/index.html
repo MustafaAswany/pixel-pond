@@ -522,8 +522,10 @@ function startMusic(){
     at[0].addEventListener('ended',function(){
       var quick=performance.now()-started<3000;
       stopMusic(true);
+      if(quick&&music.keepVideo&&window.pond&&window.pond.audioFallback&&!music.fellBack){music.fellBack=true;window.pond.audioFallback();}
       if(quick&&!music.keepVideo)music.keepVideo=true;   /* audio died with the video track: keep it */
-      if(music.want)setTimeout(startMusic,quick?300:3000);
+      music.fails=quick?(music.fails||0)+1:0;
+      if(music.want&&music.fails<4)setTimeout(startMusic,quick?400:3000);
     });
     if(ac.state==='suspended')ac.resume().catch(function(){});
   }).catch(function(){});

@@ -1,13 +1,15 @@
 const {
-  app, BrowserWindow, Menu, Tray, dialog, ipcMain, screen, session, desktopCapturer, nativeImage
+  app, BrowserWindow, Menu, Tray, dialog, ipcMain, screen, session, desktopCapturer, nativeImage, shell, Notification
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const wallpaper = require('./wallpaper');
 
 const isWin = process.platform === 'win32';
+const isMac = process.platform === 'darwin';
+const RELEASES = 'https://github.com/MustafaAswany/pixel-pond/releases/latest';
 const ICON = path.join(__dirname, 'src', 'icon.ico');
-const TRAY_ICON = path.join(__dirname, 'src', 'tray.png');
+const TRAY_ICON = path.join(__dirname, 'src', isMac ? 'trayTemplate.png' : 'tray.png');
 
 let win = null;
 let tray = null;
@@ -18,9 +20,10 @@ let lastWasWall = false;
 let feedTimer = null;
 let watchTimer = null;
 let wallDisplay = null;
+let macAudioSource = 'frame'; // macOS: try our own page as the video track first (no screen-recording prompt)
 
 /* ---------- settings ---------- */
-const DEFAULTS = { mode: 'fish', wallpaper: isWin, music: true, autostart: true };
+const DEFAULTS = { mode: 'fish', wallpaper: isWin || isMac, music: true, autostart: true };
 const cfgPath = () => path.join(app.getPath('userData'), 'settings.json');
 function loadCfg() {
   try { return Object.assign({}, DEFAULTS, JSON.parse(fs.readFileSync(cfgPath(), 'utf8'))); }
@@ -59,7 +62,7 @@ function physicalRect(bounds) {
 }
 
 function createWindow() {
-  const wall = !!(cfg.wallpaper && isWin && wallpaper.available());
+  const wall = !!(cfg.wallpaper && ((isWin && wallpaper.available()) || isMac));
   const d = screen.getPrimaryDisplay();
   const opts = {
     show: false,
@@ -76,7 +79,14 @@ function createWindow() {
       autoplayPolicy: 'no-user-gesture-required'
     }
   };
-  if (wall) {
+  if (wall && isMac) {
+    // macOS: a desktop-level window sits under the Finder icons on every Space
+    Object.assign(opts, {
+      type: 'desktop', x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
+      frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
+      skipTaskbar: true, focusable: false, hasShadow: false, enableLargerThanScreen: true
+    });
+  } else if (wall) {
     Object.assign(opts, {
       x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
       frame: false, resizable: false, movable: false, minimizable: false, maximizable: false,
@@ -100,7 +110,14 @@ function createWindow() {
   });
 
   w.once('ready-to-show', () => {
+    if (isMac && app.dock) { if (wall) app.dock.hide(); else app.dock.show().catch(() => {}); }
     if (!wall) { w.show(); return; }
+    if (isMac) {
+      w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: false });
+      w.showInactive();
+      startFeeds();
+      return;
+    }
     w.showInactive();
     const res = wallpaper.attach(w.getNativeWindowHandle(), physicalRect(d.bounds));
     if (!res.ok) {
@@ -154,9 +171,11 @@ function startFeeds() {
     }
     if (wallpaper.pollClick() && inside) win.webContents.send('click', { x, y });
   }, 33);
-  watchTimer = setInterval(() => {
-    if (win && win.isWall && !wallpaper.isAttached()) recreate();
-  }, 5000);
+  if (isWin) {
+    watchTimer = setInterval(() => {
+      if (win && win.isWall && !wallpaper.isAttached()) recreate();
+    }, 5000);
+  }
 }
 function stopFeeds() {
   if (feedTimer) clearInterval(feedTimer);
@@ -169,6 +188,7 @@ function buildTray() {
   if (!tray) {
     let img = nativeImage.createFromPath(TRAY_ICON);
     if (img.isEmpty()) img = nativeImage.createFromPath(ICON);
+    if (isMac) img.setTemplateImage(true);
     tray = new Tray(img);
     tray.setToolTip('Pixel Pond');
     tray.on('click', () => {
@@ -180,11 +200,11 @@ function buildTray() {
     { label: 'سمك', type: 'radio', checked: cfg.mode === 'fish', click: () => setCfg({ mode: 'fish' }) },
     { label: 'قطط', type: 'radio', checked: cfg.mode === 'cats', click: () => setCfg({ mode: 'cats' }) },
     { type: 'separator' },
-    { label: 'خلفية لسطح المكتب', type: 'checkbox', checked: !!cfg.wallpaper, enabled: isWin,
+    { label: 'خلفية لسطح المكتب', type: 'checkbox', checked: !!cfg.wallpaper, enabled: isWin || isMac,
       click: (i) => setCfg({ wallpaper: i.checked }) },
     { label: 'يتفاعل مع الموسيقى', type: 'checkbox', checked: !!cfg.music,
       click: (i) => setCfg({ music: i.checked }) },
-    { label: 'يشتغل مع ويندوز', type: 'checkbox', checked: !!cfg.autostart, enabled: app.isPackaged,
+    { label: isMac ? 'يشتغل مع الماك' : 'يشتغل مع ويندوز', type: 'checkbox', checked: !!cfg.autostart, enabled: app.isPackaged,
       click: (i) => setCfg({ autostart: i.checked }) },
     { type: 'separator' },
     { label: 'تحقق من التحديثات', click: () => checkForUpdates(true) },
@@ -192,7 +212,10 @@ function buildTray() {
   ]));
 }
 function notify(text) {
-  try { if (tray && isWin) tray.displayBalloon({ title: 'Pixel Pond', content: text, iconType: 'info' }); } catch (e) { /* ignore */ }
+  try {
+    if (tray && isWin) tray.displayBalloon({ title: 'Pixel Pond', content: text, iconType: 'info' });
+    else if (Notification.isSupported()) new Notification({ title: 'Pixel Pond', body: text }).show();
+  } catch (e) { /* ignore */ }
 }
 
 /* ---------- app ---------- */
@@ -203,18 +226,32 @@ if (smokeArg) {
   const result = { version: app.getVersion() };
   const finish = (code) => { try { fs.writeFileSync(out, JSON.stringify(result, null, 2)); } catch (e) { /* ignore */ } app.exit(code); };
   app.whenReady().then(() => {
-    try { result.bindings = wallpaper.selfTest(); } catch (e) { result.bindingsError = String(e.message || e); return finish(1); }
+    result.platform = process.platform;
+    if (isWin) {
+      try { result.bindings = wallpaper.selfTest(); } catch (e) { result.bindingsError = String(e.message || e); return finish(1); }
+    }
     const d = screen.getPrimaryDisplay();
-    const w = new BrowserWindow({ show: false, frame: false, skipTaskbar: true, focusable: false,
+    const w = new BrowserWindow({ show: false, frame: false, skipTaskbar: true, focusable: false, type: isMac ? 'desktop' : undefined,
       x: d.bounds.x, y: d.bounds.y, width: d.bounds.width, height: d.bounds.height,
       webPreferences: { preload: path.join(__dirname, 'preload.js'), sandbox: true, contextIsolation: true } });
     w.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { wall: '1' } });
-    w.webContents.on('console-message', (_e, level, msg) => { if (level >= 3) (result.pageErrors = result.pageErrors || []).push(msg); });
+    w.webContents.on('console-message', (e) => {
+      if (e.level === 'error') (result.pageErrors = result.pageErrors || []).push(e.message);
+    });
+    w.webContents.on('render-process-gone', (_e, d2) => { result.rendererGone = d2 && d2.reason; });
     w.once('ready-to-show', () => {
       w.showInactive();
-      result.attach = wallpaper.attach(w.getNativeWindowHandle(), physicalRect(d.bounds));
-      result.attachedAfter = wallpaper.isAttached();
-      setTimeout(() => { result.stillAttached = wallpaper.isAttached(); w.destroy(); wallpaper.refresh(); finish(0); }, 3000);
+      if (isWin) {
+        result.attach = wallpaper.attach(w.getNativeWindowHandle(), physicalRect(d.bounds));
+        result.attachedAfter = wallpaper.isAttached();
+      }
+      setTimeout(() => {
+        if (isWin) result.stillAttached = wallpaper.isAttached();
+        result.visible = w.isVisible();
+        w.webContents.executeJavaScript('({w: document.getElementById("c").width, h: document.getElementById("c").height, wall: document.body.classList.contains("wall")})')
+          .then((r) => { result.page = r; }).catch((e) => { result.pageCheckError = String(e); })
+          .finally(() => { w.destroy(); if (isWin) wallpaper.refresh(); finish(0); });
+      }, 3000);
     });
     setTimeout(() => { result.timeout = true; finish(1); }, 30000);
   });
@@ -234,6 +271,7 @@ if (!app.requestSingleInstanceLock()) {
     if (patch && typeof patch.music === 'boolean') p.music = patch.music;
     if (Object.keys(p).length) setCfg(p);
   });
+  ipcMain.on('audio:fallback', () => { macAudioSource = 'screen'; });
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
@@ -241,10 +279,14 @@ if (!app.requestSingleInstanceLock()) {
     if (cfg.firstRun) { saveCfg(); applyAutostart(); }
 
     // system sound for the music reaction: share the screen's audio (loopback), no picker
-    session.defaultSession.setDisplayMediaRequestHandler((_req, callback) => {
+    session.defaultSession.setDisplayMediaRequestHandler((req, callback) => {
+      if (isMac && macAudioSource === 'frame' && req.frame) {
+        callback({ video: req.frame, audio: 'loopback' });
+        return;
+      }
       desktopCapturer.getSources({ types: ['screen'] })
-        .then((sources) => callback(sources.length ? { video: sources[0], audio: 'loopback' } : {}))
-        .catch(() => callback({}));
+        .then((sources) => callback(sources.length ? { video: sources[0], audio: 'loopback' } : null))
+        .catch(() => callback(null));
     });
 
     buildTray();
@@ -264,6 +306,7 @@ if (!app.requestSingleInstanceLock()) {
     app.quit();
   });
   app.on('before-quit', () => { quitting = true; stopFeeds(); });
+  app.on('activate', () => { if (!win && cfg && !quitting) createWindow(); });
   app.on('will-quit', () => {
     if (win && !win.isDestroyed() && win.isWall) { win.destroy(); }
     if (lastWasWall) wallpaper.refresh();
@@ -276,9 +319,18 @@ function checkForUpdates(manual) {
   if (!app.isPackaged) { if (manual) notify('التحديثات بتشتغل في النسخة المتثبتة بس.'); return; }
   if (!updater) {
     try { updater = require('electron-updater').autoUpdater; } catch (e) { return; }
-    updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = true;
+    updater.autoDownload = !isMac;
+    updater.autoInstallOnAppQuit = !isMac;
     updater.on('error', () => {});
+    if (isMac) {
+      updater.on('update-available', (info) => {
+        dialog.showMessageBox({
+          type: 'info', buttons: ['افتح صفحة التحميل', 'بعدين'], defaultId: 0, cancelId: 1, title: 'Pixel Pond',
+          message: 'فيه نسخة جديدة (' + info.version + ')',
+          detail: 'نزّل ملف الـ dmg الجديد وانقل التطبيق لـ Applications مكان القديم.'
+        }).then((r) => { if (r.response === 0) shell.openExternal(RELEASES); }).catch(() => {});
+      });
+    }
     updater.on('update-downloaded', (info) => {
       const parent = win && !win.isDestroyed() && !win.isWall ? win : undefined;
       const box = {

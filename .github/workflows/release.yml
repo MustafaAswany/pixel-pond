@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm install
 
       - name: Build
@@ -35,10 +35,40 @@ jobs:
           Write-Host "exit code: $($p.ExitCode)"
           if (-not (Test-Path $out)) { exit 1 }
           $r = Get-Content $out | ConvertFrom-Json
-          if ($r.bindingsError) { exit 1 }
+          if ($r.bindingsError -or $r.rendererGone -or $r.timeout) { exit 1 }
 
       - name: Publish
         if: github.event_name == 'push' || inputs.publish
         run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  mac:
+    needs: windows
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+
+      - name: Build
+        run: npx electron-builder --mac --publish never
+
+      - name: Smoke test (app starts, desktop-level window renders)
+        run: |
+          ls dist
+          APP=$(ls -d dist/mac-arm64/*.app | head -1)
+          codesign -dv "$APP" 2>&1 | head -5 || true
+          /usr/libexec/PlistBuddy -c 'Print :NSAudioCaptureUsageDescription' "$APP/Contents/Info.plist"
+          OUT="$PWD/smoke-mac.json"
+          ( "$APP/Contents/MacOS/Pixel Pond" --smoke="$OUT" & PID=$!; sleep 45; kill $PID 2>/dev/null || true ) || true
+          cat "$OUT"
+          python3 -c "import json,sys; r=json.load(open('$OUT')); sys.exit(1 if r.get('timeout') or r.get('rendererGone') or not r.get('page') else 0)"
+
+      - name: Publish
+        if: github.event_name == 'push' || inputs.publish
+        run: npx electron-builder --mac --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

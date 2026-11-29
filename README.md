@@ -10,8 +10,11 @@
 
 ## التحميل
 
-آخر نسخة من صفحة [Releases](https://github.com/MustafaAswany/pixel-pond/releases/latest) — نزّل `PixelPond-Setup-x.y.z.exe`.
-البرنامج بيتشيّك على التحديثات لوحده كل ما يتفتح، والإزالة من Control Panel ← Programs.
+آخر نسخة من صفحة [Releases](https://github.com/MustafaAswany/pixel-pond/releases/latest):
+- **ويندوز:** `PixelPond-Setup-x.y.z.exe`
+- **ماك (M1/M2/M3…):** `PixelPond-x.y.z-mac-arm64.dmg` — **ماك Intel:** `PixelPond-x.y.z-mac-x64.dmg`
+على ويندوز البرنامج بيحدّث نفسه لوحده، والإزالة من Control Panel ← Programs.
+على الماك البرنامج بيقولك لما تنزل نسخة جديدة ويفتحلك صفحة التحميل، والإزالة بسحب التطبيق من Applications للـ Trash.
 
 ## إصدار تحديث
 
